@@ -1,0 +1,63 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function sudahMasuk() {
+      return request.auth != null;
+    }
+
+    function dataBarangValid(data) {
+      return data.keys().hasOnly([
+          'nama',
+          'lokasi',
+          'jenis',
+          'sudahKembali',
+          'pelaporId',
+          'dibuatPada'
+        ])
+        && data.nama is string
+        && data.nama.size() >= 3
+        && data.nama.size() <= 80
+        && data.lokasi is string
+        && data.lokasi.size() >= 3
+        && data.lokasi.size() <= 120
+        && data.jenis in ['hilang', 'ditemukan']
+        && data.sudahKembali is bool
+        && data.pelaporId is string;
+    }
+
+    match /barang/{barangId} {
+      // Semua pengguna yang sudah masuk boleh membaca pengumuman barang.
+      allow read: if sudahMasuk();
+
+      // Pengguna hanya boleh membuat laporan atas namanya sendiri.
+      allow create: if sudahMasuk()
+        && dataBarangValid(request.resource.data)
+        && request.resource.data.pelaporId == request.auth.uid
+        && request.resource.data.sudahKembali == false
+        && request.resource.data.dibuatPada == request.time;
+
+      // Hanya pelapor yang boleh mengubah status barangnya.
+      // Field lain dikunci agar laporan tidak dapat dipindahtangankan
+      // atau diubah isinya oleh pengguna lain.
+      allow update: if sudahMasuk()
+        && resource.data.pelaporId == request.auth.uid
+        && request.resource.data.pelaporId == resource.data.pelaporId
+        && request.resource.data.nama == resource.data.nama
+        && request.resource.data.lokasi == resource.data.lokasi
+        && request.resource.data.jenis == resource.data.jenis
+        && request.resource.data.dibuatPada == resource.data.dibuatPada
+        && request.resource.data.sudahKembali is bool;
+
+      // Hanya pelapor yang boleh menghapus laporannya.
+      allow delete: if sudahMasuk()
+        && resource.data.pelaporId == request.auth.uid;
+    }
+
+    // Semua koleksi lain ditolak secara bawaan.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
